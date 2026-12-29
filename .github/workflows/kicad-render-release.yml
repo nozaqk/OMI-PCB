@@ -44,10 +44,9 @@ jobs:
           set -euo pipefail
           out="renders/${BOARD}"
           mkdir -p "$out"
-          # Single-page SVG of all copper, silk, mask and outline layers.
+          # One SVG with the listed layers (KiCad 8 has no --mode-single flag).
           kicad-cli pcb export svg \
             --output "$out/${BOARD}_pcb.svg" \
-            --mode-single \
             --layers "F.Cu,In1.Cu,In2.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts" \
             --exclude-drawing-sheet \
             "pcb/${BOARD}/${BOARD}.kicad_pcb"
