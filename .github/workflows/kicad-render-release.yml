@@ -1,0 +1,112 @@
+name: kicad-render-release
+
+# Renders both motherboards with kicad-cli (SVG and PNG) and packages the
+# project files with the renders. Every push to feat/kicad-pcbs produces
+# downloadable artifacts. Pushing a tag vX.Y.Z also publishes a GitHub
+# release with one zip per board.
+
+on:
+  push:
+    branches: [feat/kicad-pcbs]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:8.0
+    strategy:
+      matrix:
+        board: [phone_tecno_spark_10c, laptop_hp_15_6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PNG converter
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq librsvg2-bin
+          kicad-cli version
+
+      - name: Export PCB layers to SVG
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          set -euo pipefail
+          out="renders/${BOARD}"
+          mkdir -p "$out"
+          # Single-page SVG of all copper, silk, mask and outline layers.
+          kicad-cli pcb export svg \
+            --output "$out/${BOARD}_pcb.svg" \
+            --mode-single \
+            --layers "F.Cu,In1.Cu,In2.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts" \
+            --exclude-drawing-sheet \
+            "pcb/${BOARD}/${BOARD}.kicad_pcb"
+
+      - name: Export schematic to SVG
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          set -euo pipefail
+          out="renders/${BOARD}"
+          mkdir -p "$out/schematic"
+          kicad-cli sch export svg \
+            --output "$out/schematic" \
+            --exclude-drawing-sheet \
+            "pcb/${BOARD}/${BOARD}.kicad_sch"
+
+      - name: Convert SVG renders to PNG
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          set -euo pipefail
+          find "renders/${BOARD}" -name '*.svg' -print0 | while IFS= read -r -d '' svg; do
+            rsvg-convert -w 3000 "$svg" -o "${svg%.svg}.png"
+          done
+          find "renders/${BOARD}" -type f | sort
+
+      - name: Upload board and renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.board }}
+          path: |
+            pcb/${{ matrix.board }}/
+            renders/${{ matrix.board }}/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: render
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download both boards
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-in
+
+      - name: Package one zip per board
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for board in phone_tecno_spark_10c laptop_hp_15_6; do
+            (cd "dist-in/${board}" && zip -qr "../../dist/omi-${board}-${GITHUB_REF_NAME}.zip" pcb renders)
+          done
+          ls -la dist
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip \
+              --title "OMI motherboards ${TAG}" \
+              --notes "KiCad 8 projects and renders (SVG and PNG) for the phone and laptop motherboards. Both boards are PROVISIONAL: pad maps, parts and dimensions need verification. Run ERC and DRC in KiCad before ordering."
+          fi
