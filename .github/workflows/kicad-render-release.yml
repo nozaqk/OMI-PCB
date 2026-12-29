@@ -21,6 +21,10 @@ jobs:
       image: kicad/kicad:8.0
       # Actions needs root in the container to write its state files.
       options: --user 0:0
+    defaults:
+      run:
+        # The kicad image's default shell is sh; pipefail needs bash.
+        shell: bash
     strategy:
       matrix:
         board: [phone_tecno_spark_10c, laptop_hp_15_6]
