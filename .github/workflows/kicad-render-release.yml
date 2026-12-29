@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: kicad/kicad:8.0
+      # Actions needs root in the container to write its state files.
+      options: --user 0:0
     strategy:
       matrix:
         board: [phone_tecno_spark_10c, laptop_hp_15_6]
